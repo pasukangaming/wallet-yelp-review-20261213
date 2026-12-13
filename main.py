@@ -1,52 +1,56 @@
 #!/usr/bin/env python3
-"""Emit the wallet's one-line Yelp review for the make.fun grader.
+"""Wallet's Yelp review emitter.
 
-The review lives in review.txt beside this script. We check it against
-the competition gate (one line, 1-199 characters, a 1-5 star rating),
-write it to $MAKEFUN_OUTPUT_DIR/entry.txt (default /output), then read
-it back to prove the bytes on disk are exactly the review.
+Reads the one-line review stored next to this file, sanity-checks it
+against the gate (single line, at most 199 characters, star rating
+present), and drops it into the grader's output folder as entry.txt.
 """
 
 import os
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-MAX_CHARS = 199
-
-
-def load_review() -> str:
-    text = (HERE / "review.txt").read_text(encoding="utf-8")
-    if text.endswith("\n"):
-        text = text[:-1]
-    return text
+ROOT = os.path.dirname(os.path.abspath(__file__))
+LIMIT = 199
+STARS = ("★", "☆")
 
 
-def check(line: str) -> None:
+def review_line():
+    with open(os.path.join(ROOT, "review.txt"), encoding="utf-8") as fh:
+        return fh.read().rstrip("\n")
+
+
+def gate(line):
+    problems = []
     if not line.strip():
-        raise ValueError("review is empty or whitespace only")
+        problems.append("blank review")
     if "\n" in line or "\r" in line:
-        raise ValueError("review must be exactly one line")
-    if len(line) > MAX_CHARS:
-        raise ValueError(f"review is {len(line)} chars, limit is {MAX_CHARS}")
-    filled, empty = line.count("★"), line.count("☆")
-    if filled + empty != 5 or not 1 <= filled <= 5:
-        raise ValueError(f"need a 1-5 star rating out of 5, got {filled}★ {empty}☆")
+        problems.append("review spans more than one line")
+    if len(line) > LIMIT:
+        problems.append("review is %d chars; cap is %d" % (len(line), LIMIT))
+    filled = line.count(STARS[0])
+    hollow = line.count(STARS[1])
+    if filled + hollow != 5 or filled == 0:
+        problems.append("rating must show 1-5 filled stars out of five")
+    if problems:
+        raise SystemExit("gate failed: " + "; ".join(problems))
 
 
-def main() -> int:
-    line = load_review()
-    check(line)
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / "entry.txt"
-    target.write_text(line, encoding="utf-8")
-    if target.read_text(encoding="utf-8") != line:
-        raise ValueError("entry.txt does not match review.txt")
-    print(f"wrote {target} ({len(line)} chars, {len(line.encode('utf-8'))} bytes)")
-    print(line)
-    return 0
+def emit(line):
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
+    os.makedirs(folder, exist_ok=True)
+    destination = os.path.join(folder, "entry.txt")
+    with open(destination, "w", encoding="utf-8") as fh:
+        fh.write(line)
+    with open(destination, encoding="utf-8") as fh:
+        if fh.read() != line:
+            raise SystemExit("entry.txt differs from review.txt after writing")
+    return destination
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    text = review_line()
+    gate(text)
+    where = emit(text)
+    print("entry.txt -> %s | %d chars | %d bytes" % (where, len(text), len(text.encode())))
+    print(text)
+    sys.exit(0)
